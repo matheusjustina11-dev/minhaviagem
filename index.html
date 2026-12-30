@@ -1,19 +1,123 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Minha Viagem</title>
-  <link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gestão de viagens</title>
+<meta name="claude:search" content="Sistema de gestão de viagem com projetos, contas financeiras e orçamento, calendário de roteiro e controle de custos em reais. Funciona como um planejador e orçamento de viagens.">
+<style>
+:root{color-scheme:light;--bg:#eef2f4;--card:#fff;--ink:#172a33;--line:#d3dde0;--azul:#1f5673;--sobre:#fff;--mal:#b3261e;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#10191d;--card:#18252b;--ink:#e4eeee;--line:#344950;--azul:#8cc3dc;--sobre:#10191d;--mal:#ff9d95}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#10191d;--card:#18252b;--ink:#e4eeee;--line:#344950;--azul:#8cc3dc;--sobre:#10191d;--mal:#ff9d95}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
+aside{position:fixed;inset:0 auto 0 0;width:220px;background:var(--azul);color:var(--sobre);padding:20px 12px;display:flex;flex-direction:column;gap:16px}
+aside a{color:inherit;text-decoration:none;padding:10px;border-radius:6px}
+nav{display:flex;flex-direction:column;gap:4px;flex:1}
+nav a.on{background:var(--card);color:var(--azul);font-weight:700}
+body.logado main{margin-left:220px;max-width:1000px;padding-right:16px}
+body:not(.logado) aside{display:none}
+body:not(.logado) main{max-width:420px;padding-top:8vh}
+.login label{display:block;margin-bottom:10px}
+.principal{background:var(--azul);color:var(--sobre);width:100%;padding:10px}
+@media(max-width:700px){aside{position:static;width:auto;padding:12px;gap:8px}nav{flex-direction:row;flex-wrap:wrap}body.logado main{margin-left:0}}
+main{max-width:960px;margin:auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px;overflow-x:auto}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.kpis b{display:block;font-size:1.3rem}
+table{width:100%;min-width:560px;border-collapse:collapse}
+th,td{border-bottom:1px solid var(--line);padding:4px;text-align:left}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px}
+input,textarea,td select{width:100%;min-width:0}
+input[type=checkbox]{width:22px;height:22px}
+button{cursor:pointer;color:var(--azul)}
+.lixo{border:0}
+h3{margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.cal button{min-height:48px;padding:2px;color:var(--ink)}
+.cal button.tem{background:var(--azul);color:var(--sobre)}
+.cal button.sel{outline:3px solid var(--mal)}
+.neg{color:var(--mal)}
+</style>
 </head>
 <body>
-  <h1>Minha Viagem</h1>
-  <p>Aqui vou contar sobre a viagem dos meus sonhos.</p>
-
-  <h2>Lugares que quero conhecer</h2>
-  <ul>
-    <li>Primeiro lugar</li>
-    <li>Segundo lugar</li>
-  </ul>
+<aside><strong>✈ Gestão de viagens</strong><div id="viagem"></div><nav><a href="#financeiro">💰 Financeiro</a><a href="#roteiro">🗓 Roteiro</a><a href="#custos">🧾 Custos</a></nav><a href="#inicio">⇄ Trocar viagem</a></aside>
+<main></main>
+<script>
+const KEY='viagem-v3',$=s=>document.querySelector(s);
+const brl=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const ler=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
+const contasPadrao=()=>['Hospedagem','Transporte','Passeios','Restaurantes'].map((nome,i)=>({id:i+1,nome,orc:0}));
+const inicial=()=>({sel:0,projetos:[]});
+let B=ler(KEY)||inicial(),dia;
+const P=()=>B.projetos[B.sel];
+const salvar=()=>{try{localStorage.setItem(KEY,JSON.stringify(B))}catch(e){}};
+const mudou=()=>{salvar();tela()};
+function el(tag,pai,props){const e=Object.assign(document.createElement(tag),props);pai.appendChild(e);return e}
+function campo(pai,obj,k,type='text',rotulo=k){const e=el('input',pai,{type});e.setAttribute('aria-label',rotulo);
+if(type==='checkbox'){e.checked=obj[k];e.onchange=()=>{obj[k]=e.checked;mudou()}}
+else{e.value=obj[k]||(type==='number'?'':obj[k]??'');e.onchange=()=>{if(type==='number'){obj[k]=+e.value||0;mudou()}else{obj[k]=e.value;salvar()}}}return e}
+function lixo(pai,acao,aviso='Confirmar?'){const b=el('button',pai,{textContent:'🗑',className:'lixo',title:'Excluir'});b.setAttribute('aria-label','Excluir');
+b.onclick=()=>{if(b.textContent!=='🗑')return acao();b.textContent=aviso;setTimeout(()=>b.textContent='🗑',3000)}}
+const soma=(f=()=>true)=>P().itens.filter(f).reduce((a,i)=>a+i.v,0);
+function tabela(pai,cab){const t=el('table',el('div',pai,{className:'card'}),{});el('tr',t,{innerHTML:cab.map(c=>`<th>${c}</th>`).join('')});return t}
+function kpis(m){const orc=P().contas.reduce((a,c)=>a+c.orc,0),prev=soma(),g=el('div',m,{className:'kpis'});
+[['Orçamento',orc],['Custos lançados',prev],['Já comprado',soma(i=>i.ok)],['Saldo',orc-prev]].forEach(([n,v])=>{const c=el('div',g,{className:'card',textContent:n});el('b',c,{textContent:brl(v),className:v<0?'neg':''})})}
+const abas={
+financeiro(m){kpis(m);
+const t=tabela(m,['Conta financeira','Orçado (R$)','Lançado','Saldo','']);
+P().contas.forEach(c=>{const r=t.insertRow(),g=soma(i=>i.c===c.id);campo(r.insertCell(),c,'nome');campo(r.insertCell(),c,'orc','number','Orçado');
+r.insertCell().textContent=brl(g);const s=r.insertCell();s.textContent=brl(c.orc-g);s.className=c.orc<g?'neg':'';
+const qtd=P().itens.filter(i=>i.c===c.id).length;
+lixo(r.insertCell(),()=>{P().itens=P().itens.filter(i=>i.c!==c.id);P().contas=P().contas.filter(y=>y!==c);mudou()},qtd?'Apagar também '+qtd+' lançamento(s)?':undefined)});
+el('button',m,{textContent:'+ Conta financeira'}).onclick=()=>{P().contas.push({id:Date.now(),nome:'Nova conta',orc:0});mudou()};},
+roteiro(m){const D=P().dias,c=el('div',m,{className:'card'});el('h3',c,{textContent:'Roteiro de '+br(P().ini)+' a '+br(P().fim)});
+const g=el('div',c,{className:'cal'});['D','S','T','Q','Q','S','S'].forEach(x=>el('b',g,{textContent:x}));
+for(let i=new Date(P().ini+'T12:00Z').getUTCDay();i--;)el('span',g,{});
+for(let x=new Date(P().ini+'T12:00Z');x.toISOString().slice(0,10)<=P().fim;x.setUTCDate(x.getUTCDate()+1)){const k=x.toISOString().slice(0,10);
+const b=el('button',g,{textContent:br(k).slice(0,5),title:D[k]?.t||'',className:(D[k]?'tem ':'')+(dia===k?'sel':'')});b.onclick=()=>{dia=dia===k?null:k;tela()}}
+if(!dia||dia<P().ini||dia>P().fim)return el('p',m,{textContent:'Toque em um dia para ver o roteiro.'});
+const d=D[dia]||{t:'',l:''},f=el('div',m,{className:'card'});el('h3',f,{textContent:dia.split('-').reverse().join('/')});
+const t=el('input',f,{value:d.t,placeholder:'Título do dia'}),l=el('textarea',f,{value:d.l,rows:7,placeholder:'Um lugar por linha'});
+t.onchange=l.onchange=()=>{if(t.value||l.value)D[dia]={t:t.value,l:l.value};else delete D[dia];salvar()};
+if(D[dia])lixo(f,()=>{delete D[dia];mudou()})},
+custos(m){kpis(m);
+P().contas.forEach(c=>{const s=el('div',m,{className:'card'}),h=el('h3',s,{});el('span',h,{textContent:c.nome});el('span',h,{textContent:brl(soma(i=>i.c===c.id))});
+const t=el('table',s,{});el('tr',t,{innerHTML:'<th style="width:45%">Descrição</th><th>Data</th><th>Valor (R$)</th><th>Comprado</th><th></th>'});
+P().itens.filter(i=>i.c===c.id).forEach(i=>{const r=t.insertRow();campo(r.insertCell(),i,'d','text','Descrição');campo(r.insertCell(),i,'data','date');campo(r.insertCell(),i,'v','number','Valor');campo(r.insertCell(),i,'ok','checkbox','Comprado');
+lixo(r.insertCell(),()=>{P().itens.splice(P().itens.indexOf(i),1);mudou()})});
+el('button',s,{textContent:'+ Adicionar'}).onclick=()=>{P().itens.push({c:c.id,d:'',data:'',v:0,ok:false});mudou()}})}};
+const br=k=>k?k.split('-').reverse().join('/'):'';
+const entrar=i=>{B.sel=i;dia=null;salvar();location.hash='financeiro';tela()};
+function inicio(m){const c=el('div',m,{className:'card login'});el('h2',c,{textContent:'✈ Nova viagem'});
+const novo=(t,type)=>{const l=el('label',c,{textContent:t});return el('input',l,{type})};
+const n=novo('Nome da viagem','text'),a=novo('Data de ida','date'),z=novo('Data de volta','date'),erro=el('p',c,{className:'neg'});
+el('button',c,{textContent:'Entrar',className:'principal'}).onclick=()=>{if(!n.value.trim()||!a.value||!z.value||z.value<a.value){erro.textContent='Preencha o nome e as datas. A volta não pode ser antes da ida.';return}
+B.projetos.push({nome:n.value.trim(),ini:a.value,fim:z.value,contas:contasPadrao(),itens:[],dias:{}});entrar(B.projetos.length-1)};
+if(B.projetos.length){const s=el('div',m,{className:'card'});el('h3',s,{textContent:'Minhas viagens'});
+B.projetos.forEach((p,i)=>{const r=el('p',s,{});el('button',r,{textContent:p.nome+(p.ini?' · '+br(p.ini)+' a '+br(p.fim):'')}).onclick=()=>{if(p.ini&&p.fim)return entrar(i);n.value=p.nome;p.ini=a.value;p.fim=z.value;if(p.ini&&p.fim>=p.ini)entrar(i);else erro.textContent='Informe as datas acima e toque na viagem de novo.'};
+el('button',r,{textContent:'✏️ Editar'}).onclick=()=>{r.textContent='';
+const f=(t,type,value)=>{const l=el('label',r,{textContent:t});return el('input',l,{type,value})};
+const en=f('Nome da viagem','text',p.nome),ea=f('Data de ida','date',p.ini||''),ez=f('Data de volta','date',p.fim||''),av=el('span',r,{className:'neg'});av.style.display='block';av.setAttribute('role','alert');
+el('button',r,{textContent:'Salvar'}).onclick=()=>{if(!en.value.trim()||!ea.value||!ez.value||ez.value<ea.value){av.textContent='Preencha o nome e as datas. A volta não pode ser antes da ida.';return}
+const mudouData=ea.value!==(p.ini||'')||ez.value!==(p.fim||'');
+if(mudouData&&Object.entries(p.dias).some(([k,d])=>(k<ea.value||k>ez.value)&&((d.t||'').trim()||(d.l||'').trim()))){av.textContent='Edição não permitida, confira o calendário';return}
+p.nome=en.value.trim();p.ini=ea.value;p.fim=ez.value;dia=null;mudou()};
+el('button',r,{textContent:'Cancelar'}).onclick=tela};
+lixo(r,()=>{B.projetos.splice(i,1);B.sel=0;mudou()})})}}
+function backup(m){const c=el('div',m,{className:'card'});el('h3',c,{textContent:'Cópia de segurança'});
+el('button',c,{textContent:'⬇ Exportar'}).onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(B)],{type:'application/json'}));a.download='minhas-viagens.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+const arq=el('input',c,{type:'file',accept:'.json',hidden:true});
+el('button',c,{textContent:'⬆ Importar'}).onclick=()=>arq.click();
+arq.onchange=async()=>{try{const n=JSON.parse(await arq.files[0].text());
+if(!Array.isArray(n.projetos)||!n.projetos.every(p=>p&&typeof p.nome==='string'&&Array.isArray(p.contas)&&Array.isArray(p.itens)&&p.dias))throw 0;
+if(B.projetos.length&&!confirm('Importar vai substituir as viagens salvas neste navegador. Continuar?'))return;
+n.sel=0;B=n;dia=null;mudou()}catch(e){alert('Arquivo inválido. Escolha o arquivo minhas-viagens.json.')}finally{arq.value=''}}}
+function tela(){let aba=location.hash.slice(1);const ok=abas[aba]&&P()?.ini&&P()?.fim;
+document.body.classList.toggle('logado',!!ok);const m=$('main');m.textContent='';if(!ok){inicio(m);return backup(m)}
+document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.hash==='#'+aba));
+$('#viagem').textContent=P().nome+' · '+br(P().ini)+' a '+br(P().fim);abas[aba](m)}
+onhashchange=tela;salvar();tela();
+</script>
 </body>
 </html>
