@@ -45,14 +45,26 @@ h3{margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
 <main></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
 <script>
-const KEY='viagem-v3',$=s=>document.querySelector(s);
+const $=s=>document.querySelector(s);
 const brl=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
-const ler=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const contasPadrao=()=>['Hospedagem','Transporte','Passeios','Restaurantes'].map((nome,i)=>({id:i+1,nome,orc:0}));
 const inicial=()=>({sel:0,projetos:[]});
-let B=ler(KEY)||inicial(),dia;
+let B=inicial(),dia;
 const P=()=>B.projetos[B.sel];
-const salvar=()=>{try{localStorage.setItem(KEY,JSON.stringify(B))}catch(e){}};
+let saveTimer=null,saveQueue=Promise.resolve(),saveStatus='';
+function salvar(){
+ if(!banco||!sessao)return;
+ const userId=sessao.user.id,snapshot=JSON.parse(JSON.stringify(B));
+ clearTimeout(saveTimer);
+ saveTimer=setTimeout(()=>{
+  saveQueue=saveQueue.then(async()=>{
+   if(!sessao||sessao.user.id!==userId)return;
+   const {error}=await banco.from('viagens').upsert({user_id:userId,dados:snapshot},{onConflict:'user_id'});
+   if(error){saveStatus='Erro ao salvar na nuvem: '+error.message;console.error(saveStatus)}
+   else saveStatus='Alterações salvas na nuvem.';
+  }).catch(e=>{saveStatus='Erro ao salvar na nuvem: '+e.message;console.error(e)});
+ },500);
+}
 const mudou=()=>{salvar();tela()};
 function el(tag,pai,props){const e=Object.assign(document.createElement(tag),props);pai.appendChild(e);return e}
 function campo(pai,obj,k,type='text',rotulo=k){const e=el('input',pai,{type});e.setAttribute('aria-label',rotulo);
@@ -117,7 +129,7 @@ n.sel=0;B=n;dia=null;mudou()}catch(e){alert('Arquivo inválido. Escolha o arquiv
 const banco=window.supabase?.createClient('https://ahvenuyoxwdstaqilxnd.supabase.co','sb_publishable_ijbkDjfIi_rsc_KzzhgWtA_aveccRPY');
 const valido=n=>n&&Array.isArray(n.projetos)&&n.projetos.every(p=>p&&typeof p.nome==='string'&&Array.isArray(p.contas)&&Array.isArray(p.itens)&&p.dias);
 let sessao=null;
-async function baixar(){const {data,error}=await banco.from('viagens').select('dados').maybeSingle();if(error)throw error;return data&&valido(data.dados)?data.dados:null}
+async function baixar(userId){const {data,error}=await banco.from('viagens').select('dados').eq('user_id',userId).maybeSingle();if(error)throw error;return data&&valido(data.dados)?data.dados:null}
 function login(m){const c=el('div',m,{className:'card login'});el('h2',c,{textContent:'✈ Gestão de viagens'});
 const campoLogin=(t,type)=>el('input',el('label',c,{textContent:t}),{type});
 const e=campoLogin('E-mail','email'),s=campoLogin('Senha','password'),aviso=el('p',c,{className:'neg'});aviso.setAttribute('role','alert');
@@ -127,7 +139,7 @@ const entrarNuvem=async()=>{b.disabled=true;aviso.textContent='';
 const {data,error}=await banco.auth.signInWithPassword({email:e.value.trim(),password:s.value});
 if(error){aviso.textContent='Não foi possível entrar: '+error.message;b.disabled=false;return}
 sessao=data.session;
-if(!B.projetos.length){try{const n=await baixar();if(n){B=n;B.sel=0;salvar()}}catch(x){alert('Não foi possível carregar da nuvem: '+x.message)}}
+try{const n=await baixar(sessao.user.id);B=n||inicial();B.sel=0;dia=null;if(!n)salvar()}catch(x){aviso.textContent='Não foi possível carregar suas viagens: '+x.message;b.disabled=false;return}
 location.hash='inicio';tela()};
 b.onclick=entrarNuvem;s.onkeydown=k=>{if(k.key==='Enter')entrarNuvem()}}
 async function nuvem(m){const c=el('div',m,{className:'card login'});el('h3',c,{textContent:'☁ Nuvem'});
@@ -136,19 +148,20 @@ if(!banco){aviso.textContent='Sem conexão com a nuvem. Recarregue a página.';r
 const session=sessao;aviso.textContent='';
 const botao=(t,f)=>{const b=el('button',c,{textContent:t});b.onclick=async()=>{b.disabled=true;aviso.textContent='Aguarde…';try{await f()}catch(e){aviso.textContent='Erro: '+e.message}b.disabled=false}};
 el('p',c,{textContent:'Conectado: '+session.user.email});
+el('p',c,{textContent:'As alterações são salvas automaticamente na sua conta.'});
 botao('⬆ Salvar na nuvem',async()=>{if(!confirm('Substituir a cópia da nuvem pelas viagens deste aparelho?')){aviso.textContent='';return}
-const {error}=await banco.from('viagens').upsert({user_id:session.user.id,dados:B});if(error)throw error;aviso.textContent='Salvo na nuvem ✔'});
-botao('⬇ Carregar da nuvem',async()=>{const {data,error}=await banco.from('viagens').select('dados').maybeSingle();if(error)throw error;
+const {error}=await banco.from('viagens').upsert({user_id:session.user.id,dados:B},{onConflict:'user_id'});if(error)throw error;aviso.textContent='Salvo na nuvem ✔'});
+botao('⬇ Carregar da nuvem',async()=>{const {data,error}=await banco.from('viagens').select('dados').eq('user_id',session.user.id).maybeSingle();if(error)throw error;
 if(!data||!valido(data.dados)){aviso.textContent='Ainda não há viagem salva na nuvem.';return}
 if(B.projetos.length&&!confirm('Substituir as viagens deste aparelho pelas da nuvem?')){aviso.textContent='';return}
 B=data.dados;B.sel=0;dia=null;mudou()});
-botao('Sair',async()=>{await banco.auth.signOut();sessao=null;tela()})}
+botao('Sair',async()=>{clearTimeout(saveTimer);await saveQueue;await banco.auth.signOut();sessao=null;B=inicial();dia=null;tela()})}
 function tela(){let aba=location.hash.slice(1);const ok=sessao&&abas[aba]&&P()?.ini&&P()?.fim;
-document.body.classList.toggle('logado',!!ok);const m=$('main');m.textContent='';if(!sessao)return login(m);if(!ok){inicio(m);backup(m);return nuvem(m)}
+document.body.classList.toggle('logado',!!ok);const m=$('main');m.textContent='';if(!sessao)return login(m);if(!ok){inicio(m);return nuvem(m)}
 document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('on',a.hash==='#'+aba));
 $('#viagem').textContent=P().nome+' · '+br(P().ini)+' a '+br(P().fim);abas[aba](m)}
-onhashchange=tela;salvar();
-(async()=>{try{sessao=(await banco.auth.getSession()).data.session}catch(e){}tela()})();
+onhashchange=tela;
+(async()=>{try{sessao=(await banco.auth.getSession()).data.session;if(sessao){const n=await baixar(sessao.user.id);B=n||inicial();if(!n)salvar()}}catch(e){console.error('Falha ao iniciar sessão:',e)}tela()})();
 </script>
 </body>
 </html>
